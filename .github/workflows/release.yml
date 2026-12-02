@@ -1,0 +1,40 @@
+# Publishes the "Licenses for Chromium X" release and its vX tag when
+# the SPDX file changes on master.
+#
+# X is the version of the Chromium package in the SPDX file. The links inside
+# the file point at github.com/.../blob/vX/..., so they work only once the tag exists.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths: [chromium-licenses.spdx.json]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r '.packages[] | select(.SPDXID == "SPDXRef-Package-Chromium") | .versionInfo' \
+            chromium-licenses.spdx.json)
+          if [[ ! $version =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+            echo "::error::Cannot read the Chromium version from the SPDX file, got '$version'"
+            exit 1
+          fi
+
+          # A push never moves an existing tag, so this fails if the version is already
+          # released from another commit, e.g. the SPDX file changed without a version bump.
+          git push origin "$GITHUB_SHA:refs/tags/v$version"
+
+          gh release create "v$version" \
+            --verify-tag \
+            --title "Licenses for Chromium $version" \
+            --notes ""
